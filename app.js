@@ -38,6 +38,14 @@ function fallbackUrl(url) {
   return (url && url.startsWith('/hls/')) ? 'https://surrit.com/' + url.slice('/hls/'.length) : null;
 }
 function segVideo(seg) { return videoByCode[seg.video_code]; }
+/* Playback route A (2026-11-29): the source blocks ALL external playback, so watching happens
+   on missav itself, driven by the OpenPorn Companion userscript. These links carry the intent:
+   #op-seek={start}[&end={end}] for one segment, #op-channel={tag} for a rotate queue. */
+function missavTitleUrl(v, hash) {
+  if (!v) return 'https://missav.ai/';
+  return 'https://missav.ai/en/' + v.code.toLowerCase() + (hash ? '#' + hash : '');
+}
+const INSTALL_BTN = '<a class="btn" href="/openporn.user.js" style="text-decoration:none">安裝 OpenPorn Script</a>';
 function segPlayable(seg) { const v = segVideo(seg); return !!(v && streamUrl(v)); }
 function channelSegs(name) {
   return allSegments().filter(s => (s.acts || []).includes(name) || (s.attributes || []).includes(name));
@@ -49,7 +57,7 @@ function attachHls(video, url, hlsRef, onErr) {
   if (window.Hls && Hls.isSupported()) {
     const h = new Hls({ enableWorker: true });
     h.loadSource(url); h.attachMedia(video);
-    h.on(Hls.Events.ERROR, (ev, data) => { if (data && data.fatal && onErr) onErr('串流載入失敗（來源可能擋咗跨域或離線）— 可切去全片來源頁睇，或等 proxy 模式。'); });
+    h.on(Hls.Events.ERROR, (ev, data) => { if (data && data.fatal && onErr) onErr('站內播放俾來源封鎖咗（proxy 同直連都試過，來源一律拒絕）— 裝 OpenPorn Script，再撳上面「喺 MissAV 睇」先睇到。'); });
     hlsRef.inst = h;
   } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
     video.src = url;
@@ -133,6 +141,13 @@ $('#searchInput').addEventListener('input', e => renderVideos(e.target.value));
 /* ---------- channel view ---------- */
 const ch = { name: '', queue: [], idx: 0, loop: false, shuffle: false };
 function shuffled(a) { const x = [...a]; for (let i = x.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [x[i], x[j]] = [x[j], x[i]]; } return x; }
+function renderChannelActions() {
+  const box = $('#chActions');
+  const fv = ch.queue.length ? segVideo(ch.queue[0]) : null;
+  box.innerHTML = (fv
+    ? `<a class="btn primary" href="${missavTitleUrl(fv, 'op-channel=' + encodeURIComponent(ch.name))}" target="_blank" rel="noopener" style="text-decoration:none">喺 MissAV 開始 rotate</a>`
+    : '') + INSTALL_BTN;
+}
 function openChannel(name) {
   ch.name = name;
   const segs = channelSegs(name).filter(segPlayable);
@@ -140,8 +155,9 @@ function openChannel(name) {
   ch.idx = 0;
   $('#chTitle').textContent = name + ' Channel';
   show('channel');
+  renderChannelActions();
   if (!ch.queue.length) {
-    $('#chStatus').textContent = '呢個 channel 暫時冇可播放片段（示範目錄得 ABP-002 一套有串流）。';
+    $('#chStatus').textContent = '呢個 channel 暫時冇片段（示範目錄得 ABP-002 一套有串流）。';
     $('#chInfo').innerHTML = ''; $('#chQueue').innerHTML = ''; return;
   }
   playChannelSeg(0);
@@ -183,10 +199,13 @@ function openVideo(code) {
   $('#vTitle').textContent = v.code + ' — ' + (v.title_en || '');
   $('#vMeta').textContent = [v.actress, v.maker, v.label, v.release_date, v.duration_sec ? fmt(v.duration_sec) : ''].filter(Boolean).join(' · ');
   show('video');
+  const vSegs0 = videoSegs();
+  const firstStart = vSegs0.length ? Math.min(...vSegs0.map(s => s.start_sec)) : null;
+  $('#vActions').innerHTML = `<a class="btn primary" href="${missavTitleUrl(v, firstStart != null ? 'op-seek=' + firstStart : '')}" target="_blank" rel="noopener" style="text-decoration:none">喺 MissAV 睇呢套（配 OpenPorn script）</a>` + INSTALL_BTN;
   const vid = $('#vVideo');
   vid.dataset.src = ''; vid.removeAttribute('src');
   if (streamUrl(v)) playFrom(vid, streamUrl(v), 0, $('#vStatus'), vHlsRef);
-  else $('#vStatus').textContent = '呢套片串流待接入（pending ingest）— 已有 metadata 同場景 tag 框架，串流一到即播。';
+  else $('#vStatus').textContent = '呢套片喺 OpenPorn 未有串流記錄 — 撳上面「喺 MissAV 睇呢套」去來源頁睇（配 script 有埋場景 tag）。';
   vid.addEventListener('loadedmetadata', renderTimeline, { once: false });
   renderTimeline(); renderMyList(); resetTagTool();
 }
@@ -199,7 +218,7 @@ function renderTimeline() {
   if (!segs.length) { tl.innerHTML = '<div class="tl-empty">未有場景 tag — 用下面標段工具標第一段。</div>'; chips.innerHTML = ''; return; }
   if (!dur) { tl.innerHTML = '<div class="tl-empty">等緊片長資料先畫到 timeline；下面 chips 照撳得。</div>'; }
   else tl.innerHTML = segs.map((s, i) => `<button class="segblock ${s.source === 'human' ? 'mine' : ''} ${vv.seg === s ? 'active' : ''}" data-si="${i}" type="button" title="${esc((s.acts || []).join('、'))} ${fmt(s.start_sec)}" style="left:${(s.start_sec / dur * 100).toFixed(2)}%;width:${Math.max(0.6, (s.end_sec - s.start_sec) / dur * 100).toFixed(2)}%"></button>`).join('');
-  chips.innerHTML = segs.map((s, i) => `<button class="segchip ${vv.seg === s ? 'active' : ''}" data-si="${i}" type="button"><span>${esc((s.acts || []).join('、') || '片段')}</span><span class="t">${fmt(s.start_sec)}–${fmt(s.end_sec)}</span>${s.source === 'demo' ? '<span class="badge demo">DEMO 未驗證</span>' : ''}${s.source === 'human' ? '<span class="badge mine">我標的</span>' : ''}</button>`).join('');
+  chips.innerHTML = segs.map((s, i) => `<button class="segchip ${vv.seg === s ? 'active' : ''}" data-si="${i}" type="button"><span>${esc((s.acts || []).join('、') || '片段')}</span><span class="t">${fmt(s.start_sec)}–${fmt(s.end_sec)}</span>${s.source === 'demo' ? '<span class="badge demo">DEMO 未驗證</span>' : ''}${s.source === 'human' ? '<span class="badge mine">我標的</span>' : ''}</button><a class="btn small" href="${missavTitleUrl(videoByCode[vv.code], 'op-seek=' + s.start_sec + '&end=' + s.end_sec)}" target="_blank" rel="noopener" style="text-decoration:none">MissAV 睇呢段</a>`).join('');
   document.querySelectorAll('[data-si]').forEach(b => b.addEventListener('click', () => playVideoSeg(segs[+b.dataset.si])));
 }
 function playVideoSeg(seg) {

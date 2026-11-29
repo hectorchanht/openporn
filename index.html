@@ -53,6 +53,16 @@
       <div class="grid" id="channelGrid"></div>
     </section>
     <section>
+      <div class="tool">
+        <h3>安裝 OpenPorn Script（睇片要用）</h3>
+        <p class="muted" style="margin:0 0 10px">來源封鎖咗所有站外播放，所以 OpenPorn 嘅睇法係：裝呢個 companion script，佢會喺 MissAV 頁面入面加返 OpenPorn 嘅場景 timeline、標段工具同 Tag Channel rotate，直接用 MissAV 自己個 player 播。</p>
+        <div class="controls" style="margin-top:0">
+          <a class="btn primary" href="/openporn.user.js" style="text-decoration:none;display:inline-block">安裝 OpenPorn Script</a>
+        </div>
+        <p class="muted" style="margin:10px 0 0">需要 Tampermonkey（Android 用 Firefox + Tampermonkey 附加元件；桌面 Chrome / Firefox 都得），㩒上面連結即裝。</p>
+      </div>
+    </section>
+    <section>
       <h2 class="sec">片庫</h2>
       <div class="searchrow">
         <input id="searchInput" type="search" placeholder="搜尋番號 / 女優 / 標題（例：ABP-002、Aikarin）" aria-label="搜尋片庫">
@@ -67,6 +77,8 @@
     <section>
       <button class="btn small" id="chBack" type="button">← 返去</button>
       <h2 class="sec" id="chTitle" style="margin-top:14px">Channel</h2>
+      <div class="controls" id="chActions" style="margin:0 0 12px"></div>
+      <p class="muted" style="margin:0 0 12px">站內播放俾來源封鎖咗 — rotate 要經 OpenPorn Script 喺 MissAV 入面行（未裝 script 就先撳主頁嘅「安裝 OpenPorn Script」）。下面個站內 player 保留作記錄，來源一日未放行都播唔到。</p>
       <div class="playerwrap">
         <video id="chVideo" controls playsinline preload="metadata"></video>
         <div class="pstatus" id="chStatus">準備中…</div>
@@ -92,6 +104,7 @@
         <video id="vVideo" controls playsinline preload="metadata"></video>
         <div class="pstatus" id="vStatus">準備中…</div>
       </div>
+      <div class="controls" id="vActions" style="margin-bottom:4px"></div>
       <div class="controls">
         <button class="btn" id="vMode" type="button" aria-pressed="false">全片模式：關（段播）</button>
       </div>
@@ -125,13 +138,15 @@
   <!-- ABOUT -->
   <section class="about">
     <h2 class="sec">About OpenPorn</h2>
-    <span class="statuspill">Status: MVP v0 · scene-tag layer + Tag Channel live · 18+ adults only</span>
+    <span class="statuspill">Status: MVP v0 · scene-tag layer live · playback via OpenPorn Companion userscript (2026-11-29) · 18+ adults only</span>
+    <h3>播放路線（2026-11-29 更新）</h3>
+    <p>實測證實：來源（surrit / MissAV）封鎖晒所有站外播放 — 直連、本站 proxy、第三方 proxy 全部俾佢嘅 Cloudflare 403 擋返。所以 OpenPorn 唔再喺站內播片：播放改行 companion userscript 路線 — 裝咗 OpenPorn Script 之後，喺 MissAV 頁面入面會多咗 OpenPorn 嘅場景 timeline、標段工具同 Tag Channel rotate，由 script 駕駛 MissAV 自己個 player seek 同跳段。本站就專心做目錄同 tag 資料庫，每套片同每段都有一條帶 #op-seek 時間錨嘅 MissAV 連結，一撳即達嗰一秒。</p>
     <h3>END GOAL</h3>
     <p>Every adult film, fully mapped at scene level: any act, any scene, any performer, reachable in one click, saved as segments you own, and replayable as personal channels. No more scrubbing through hours of video to find thirty seconds. The scene-tag library itself is the product: original, searchable, and growing with every title indexed.</p>
     <h3>呢個係乜</h3>
     <p>成人影片網站只會用大類 genre 標成套片，從來唔話你知一套兩個鐘嘅片入面，每樣嘢實際喺邊一秒發生。OpenPorn 起嘅就係呢層場景索引：每個 tag 都係一段時間（一個動作、一個場景、一個演出者），綁住佢實際出現嗰幾秒。旗艦功能 Tag Channel：揀一個 tag，嚟自好多套片、好多演出者嘅合符片段自動連播 rotate。</p>
     <h3>來源與責任</h3>
-    <p>OpenPorn 本身唔 host、唔儲存、唔串流任何影片；佢只係一個索引、一個 tag 層，同一個帶你直達嗰一刻嘅 player。影片串流由第三方來源提供（v0 先試 missav.ai 背後嘅 HLS 來源），責任喺來源嗰邊。標示為 DEMO 嘅片段係示範 timestamp，未經核實。只限 18+ 成年人。</p>
+    <p>OpenPorn 本身唔 host、唔儲存、唔串流任何影片；佢只係一個索引同一個 tag 層。影片串流由第三方來源提供（v0 先試 missav.ai），播放喺來源頁面入面經 OpenPorn Companion userscript 駕駛來源自己個 player 完成，責任喺來源嗰邊。標示為 DEMO 嘅片段係示範 timestamp，未經核實。只限 18+ 成年人。</p>
   </section>
 </main>
 
