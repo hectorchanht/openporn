@@ -1,6 +1,6 @@
 'use strict';
 /* OpenPorn MVP v0 — static SPA. Governing design: dawn-apple-design + dawn-astryx tokens (incumbent), modern-web-guidance, Impeccable audit. */
-const PLAYER_MODE = 'direct'; // 'direct' | 'proxy' (proxy = phase 2)
+const PLAYER_MODE = 'proxy'; // 'proxy' (default: same-origin /hls/ worker proxy) | 'direct' (surrit.com straight from the browser)
 const LS_AGE = 'op_age_ok';
 const LS_MY = 'op_my_segments';
 
@@ -31,8 +31,11 @@ function saveMy() { localStorage.setItem(LS_MY, JSON.stringify(mySegs)); }
 function allSegments() { return [...catalog.segments, ...mySegs]; }
 function streamUrl(v) {
   if (!v || !v.surrit_uuid) return null;
-  const direct = `https://surrit.com/${v.surrit_uuid}/playlist.m3u8`;
-  return PLAYER_MODE === 'proxy' ? direct /* phase 2: route via Worker proxy */ : direct;
+  return PLAYER_MODE === 'proxy' ? `/hls/${v.surrit_uuid}/playlist.m3u8` : `https://surrit.com/${v.surrit_uuid}/playlist.m3u8`;
+}
+/* Fallback for a proxy URL: the same playlist straight from surrit.com. */
+function fallbackUrl(url) {
+  return (url && url.startsWith('/hls/')) ? 'https://surrit.com/' + url.slice('/hls/'.length) : null;
 }
 function segVideo(seg) { return videoByCode[seg.video_code]; }
 function segPlayable(seg) { const v = segVideo(seg); return !!(v && streamUrl(v)); }
@@ -56,12 +59,27 @@ const chHlsRef = { inst: null }, vHlsRef = { inst: null };
 
 function playFrom(video, url, startSec, statusEl, hlsRef) {
   statusEl.classList.remove('err'); statusEl.textContent = '載入串流…';
+  if (url.startsWith('/hls/')) delete video.dataset.fbTried; // fresh primary source: fallback budget reset
   const same = video.dataset.src === url;
   const begin = () => {
     const go = () => { try { video.currentTime = startSec; } catch {} video.play().catch(() => {}); statusEl.textContent = '播放中 — ' + fmt(startSec) + ' 起'; };
     if (video.readyState >= 1) go(); else video.addEventListener('loadedmetadata', go, { once: true });
   };
-  if (!same) { video.dataset.src = url; attachHls(video, url, hlsRef, msg => { statusEl.classList.add('err'); statusEl.textContent = msg; }); }
+  const showErr = msg => { statusEl.classList.add('err'); statusEl.textContent = msg; };
+  if (!same) {
+    video.dataset.src = url;
+    attachHls(video, url, hlsRef, msg => {
+      /* Proxy failed fatally: retry once with the direct surrit URL, then give up with the error. */
+      const fb = fallbackUrl(url);
+      if (fb && !video.dataset.fbTried) {
+        video.dataset.fbTried = '1';
+        statusEl.textContent = 'Proxy 載入失敗，試緊直連來源…';
+        video.dataset.src = fb;
+        attachHls(video, fb, hlsRef, showErr);
+        begin();
+      } else showErr(msg);
+    });
+  }
   begin();
 }
 
@@ -91,7 +109,7 @@ function renderChannels() {
   document.querySelectorAll('[data-ch]').forEach(b => b.addEventListener('click', () => { location.hash = '#/channel/' + encodeURIComponent(b.dataset.ch); }));
 }
 function posterHtml(v) {
-  if (v.surrit_uuid) return `<img src="https://surrit.com/${v.surrit_uuid}/seek/_0.jpg" alt="" loading="lazy" onerror="this.remove()"><span class="codebadge">${esc(v.code)}</span>`;
+  if (v.surrit_uuid) return `<img src="/hls/${v.surrit_uuid}/seek/_0.jpg" alt="" loading="lazy" onerror="this.remove()"><span class="codebadge">${esc(v.code)}</span>`;
   return `<span class="ph">${esc(v.code)}</span>`;
 }
 function renderVideos(filter = '') {
