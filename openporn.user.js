@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OpenPorn Companion
 // @namespace    https://openporn.dawnstudio.app
-// @version      0.1.0
+// @version      0.1.1
 // @description  OpenPorn 場景 tag 層：喺 MissAV 頁面入面加 segment timeline、標段工具同 Tag Channel rotate，直接駕駛 MissAV 自己個 player。
 // @author       Dawn Studio
 // @match        https://missav.ai/*
@@ -108,6 +108,7 @@
     '#op-panel input.op-tag{flex:1;min-width:110px;background:#0b0b10;color:#f2f0ea;border:1px solid #34343e;border-radius:10px;padding:7px 10px;font-size:14px}',
     '#op-panel .op-time{font-variant-numeric:tabular-nums;color:#ffb3c1;font-weight:700;min-width:44px}',
     '#op-panel .op-msg{color:#b9b5aa;font-size:12px;min-height:16px}',
+    '#op-panel .op-status{padding:6px 12px 0;color:#ffb3c1;font-size:12px;font-variant-numeric:tabular-nums;min-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
     '#op-panel .op-chan{border:1px solid #ff4d6d;border-radius:10px;padding:8px 10px;margin:8px 0;background:#1d1420}',
     '#op-fab{position:fixed;right:12px;bottom:12px;z-index:2147483000;width:46px;height:46px;border-radius:50%;background:#ff4d6d;color:#16060a;font-weight:800;border:0;font-size:15px;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.5)}',
     '@media (max-width:480px){#op-panel{left:6px;right:6px;bottom:6px}#op-panel .op-body{max-height:46vh}}'
@@ -117,7 +118,6 @@
   document.head.appendChild(style);
 
   /* ---------- state ---------- */
-  var video = null;
   var catalog = null;
   var catSegs = [];   // catalog segments for this video
   var activeSeg = null; // {start,end} currently end-cut watched (single-segment mode)
@@ -147,6 +147,7 @@
       '<span class="op-code">' + esc(code) + '</span>' +
       '<button class="op-toggle" id="op-collapse" type="button">收起</button>' +
     '</div>' +
+    '<div class="op-status" id="op-status">搵緊主 player…</div>' +
     '<div class="op-body" id="op-body">' +
       '<div id="op-chanbox"></div>' +
       '<div class="op-sec">場景片段（撳一段即跳去嗰秒）</div>' +
@@ -181,16 +182,109 @@
   document.getElementById('op-head').addEventListener('click', function () { /* head tap target kept for future expand */ });
   fab.addEventListener('click', function () { setCollapsed(false); });
 
+  /* ---------- main-video finder ----------
+     MissAV pages carry several <video> elements (ads, previews, the real
+     player). Never trust the first one and never cache the pick: score every
+     element on every interaction and drive the winner. */
+  function allVideos() {
+    return Array.prototype.slice.call(document.querySelectorAll('video'));
+  }
+  function scoreVideo(v) {
+    var score = 0;
+    var r = { width: 0, height: 0 };
+    try { r = v.getBoundingClientRect(); } catch (e) {}
+    var cs = null;
+    try { cs = getComputedStyle(v); } catch (e) {}
+    var visible = r.width >= 200 && r.height >= 100 && (!cs || (cs.display !== 'none' && cs.visibility !== 'hidden'));
+    if (visible) score += 50;
+    if (r.width > 0 && r.width < 200) score -= 30; // ad-sized
+    var d = v.duration;
+    if (isFinite(d) && d > 0) {
+      if (d > 600) score += 100; // a feature runs ~2h; ads run seconds
+      else score += Math.min(20, d / 10);
+    }
+    try { if (v.closest('[class*="plyr"], [class*="player"], [id*="player"]')) score += 40; } catch (e) {}
+    return score;
+  }
+  function findMainVideo() {
+    var vids = allVideos();
+    var best = null, bestScore = -Infinity;
+    for (var i = 0; i < vids.length; i++) {
+      var s = scoreVideo(vids[i]);
+      if (s > bestScore) { bestScore = s; best = vids[i]; }
+    }
+    return best;
+  }
+  function resolveVideo() {
+    var v = findMainVideo();
+    if (v && !v._opTuBound) {
+      v._opTuBound = true;
+      v.addEventListener('timeupdate', onTimeUpdate);
+    }
+    return v;
+  }
+
+  /* ---------- panel status line (visible feedback for remote debugging) ---------- */
+  var statusEl = document.getElementById('op-status');
+  var statusHoldUntil = 0;
+  function setStatus(text, holdMs) {
+    if (!statusEl) return;
+    statusEl.textContent = text;
+    statusHoldUntil = Date.now() + (holdMs || 0);
+  }
+  function notFoundStatus() {
+    return '搵唔到主 player video（頁面有 ' + allVideos().length + ' 個 video）';
+  }
+  function liveStatus() {
+    var v = findMainVideo();
+    if (!v) return notFoundStatus();
+    var n = allVideos().length;
+    return 'player: 全長 ' + fmt(v.duration) + ' · 而家 ' + fmt(v.currentTime) + (n > 1 ? '（頁面有 ' + n + ' 個 video）' : '');
+  }
+  setInterval(function () {
+    if (Date.now() < statusHoldUntil) return;
+    if (panel.style.display === 'none') return; // collapsed to the FAB
+    setStatus(liveStatus());
+  }, 1000);
+
   /* ---------- playback control ---------- */
+  function attemptPlay(v) {
+    function playing() { setStatus('播放緊 · 而家 ' + fmt(v.currentTime) + ' / ' + fmt(v.duration), 2000); }
+    function blocked() { setStatus('俾 player 擋咗自動播，㩒一下畫面', 5000); }
+    var p = null;
+    try { p = v.play(); } catch (e) {}
+    if (p && p.then) {
+      p.then(playing).catch(function () {
+        // Some players need a gesture on the element itself — try one click, then play again.
+        try { v.click(); } catch (e) {}
+        var p2 = null;
+        try { p2 = v.play(); } catch (e) {}
+        if (p2 && p2.then) p2.then(playing).catch(blocked);
+        else blocked();
+      });
+    }
+  }
   function seekPlay(start, end) {
-    if (!video) return;
+    var v = resolveVideo();
+    if (!v) { setStatus(notFoundStatus(), 4000); return; }
     activeSeg = (end != null && end > start) ? { start: start, end: end } : null;
-    var go = function () {
-      try { video.currentTime = start; } catch (e) {}
-      var p = video.play(); if (p && p.catch) p.catch(function () {});
+    setStatus('跳去 ' + fmt(start) + '…', 3000);
+    var seeked = false;
+    var onSeeked = function () {
+      seeked = true;
+      setStatus('而家 ' + fmt(v.currentTime) + ' / ' + fmt(v.duration), 2500);
     };
-    if (video.readyState >= 1) go();
-    else video.addEventListener('loadedmetadata', go, { once: true });
+    v.addEventListener('seeked', onSeeked, { once: true });
+    setTimeout(function () {
+      v.removeEventListener('seeked', onSeeked);
+      if (!seeked) setStatus('而家 ' + fmt(v.currentTime) + ' / ' + fmt(v.duration), 2500);
+    }, 3000);
+    var go = function () {
+      try { v.currentTime = start; } catch (e) {}
+      attemptPlay(v);
+    };
+    if (v.readyState >= 1) go();
+    else v.addEventListener('loadedmetadata', go, { once: true });
   }
 
   function channelCurrent() {
@@ -218,7 +312,7 @@
     document.getElementById('op-next').addEventListener('click', function () { advanceChannel(); });
     document.getElementById('op-stop').addEventListener('click', function () {
       channel = null; saveChannel(null); activeSeg = null;
-      if (video) video.pause();
+      var v = resolveVideo(); if (v) v.pause();
       renderChannel();
     });
   }
@@ -240,7 +334,7 @@
     channel.idx += 1;
     if (channel.idx >= channel.items.length) {
       channelDone = true; channel = null; saveChannel(null);
-      if (video) video.pause();
+      var v = resolveVideo(); if (v) v.pause();
       renderChannel();
       return;
     }
@@ -249,14 +343,15 @@
   }
 
   function onTimeUpdate() {
-    if (!video) return;
+    var v = resolveVideo(); // re-resolve every tick — the page may swap the element under us
+    if (!v) return;
     if (channel && channel.items) {
       var cur = channelCurrent();
-      if (cur && cur.code === code && video.currentTime >= cur.end) { advanceChannel(); return; }
+      if (cur && cur.code === code && v.currentTime >= cur.end) { advanceChannel(); return; }
       return; // channel mode: single-segment cut does not apply
     }
-    if (activeSeg && video.currentTime >= activeSeg.end) {
-      video.pause();
+    if (activeSeg && v.currentTime >= activeSeg.end) {
+      v.pause();
       activeSeg = null;
       renderSegs();
     }
@@ -319,14 +414,18 @@
   /* ---------- tagging tool ---------- */
   var tagStart = null, tagEnd = null;
   document.getElementById('op-setstart').addEventListener('click', function () {
-    if (!video) return;
-    tagStart = Math.floor(video.currentTime);
+    var v = resolveVideo();
+    if (!v) { setStatus(notFoundStatus(), 4000); return; }
+    tagStart = Math.floor(v.currentTime);
     document.getElementById('op-startval').textContent = fmt(tagStart);
+    setStatus('開始設喺 ' + fmt(tagStart), 2500);
   });
   document.getElementById('op-setend').addEventListener('click', function () {
-    if (!video) return;
-    tagEnd = Math.floor(video.currentTime);
+    var v = resolveVideo();
+    if (!v) { setStatus(notFoundStatus(), 4000); return; }
+    tagEnd = Math.floor(v.currentTime);
     document.getElementById('op-endval').textContent = fmt(tagEnd);
+    setStatus('結束設喺 ' + fmt(tagEnd), 2500);
   });
   document.getElementById('op-save').addEventListener('click', function () {
     var msg = document.getElementById('op-tagmsg');
@@ -340,33 +439,23 @@
     renderMine();
   });
 
-  /* ---------- video discovery + boot ---------- */
-  function whenVideo(cb) {
-    var v = document.querySelector('video');
-    if (v) { cb(v); return; }
-    var obs = new MutationObserver(function () {
-      var vv = document.querySelector('video');
-      if (vv) { obs.disconnect(); cb(vv); }
-    });
-    obs.observe(document.documentElement, { childList: true, subtree: true });
+  /* ---------- boot: wait for a main video, then apply any hash intent ---------- */
+  (function bootWait() {
     var tries = 0;
     var iv = setInterval(function () {
-      var vv = document.querySelector('video');
-      if (vv) { clearInterval(iv); obs.disconnect(); cb(vv); }
-      else if (++tries > 100) { clearInterval(iv); obs.disconnect(); }
-    }, 300);
-  }
-
-  whenVideo(function (v) {
-    if (video) return;
-    video = v;
-    video.addEventListener('timeupdate', onTimeUpdate);
-    renderChannel();
-    if (intentSeek) {
-      seekPlay(intentSeek.start, intentSeek.end);
-      intentSeek = null;
-    }
-  });
+      var v = resolveVideo();
+      if (v) {
+        clearInterval(iv);
+        renderChannel();
+        if (intentSeek) {
+          seekPlay(intentSeek.start, intentSeek.end);
+          intentSeek = null;
+        }
+      } else if (++tries > 60) {
+        clearInterval(iv); // ~30s: give up waiting; clicks still resolve on demand
+      }
+    }, 500);
+  })();
 
   fetchCatalog().then(function (data) {
     catalog = data;
