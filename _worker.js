@@ -89,6 +89,19 @@ async function handleHls(request, url) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === '/openporn.user.js') {
+      // Force a file download: served inline as application/javascript, browsers
+      // just render the source as a page and userscript managers never engage.
+      // As an attachment download, Tampermonkey/Violentmonkey intercept the
+      // .user.js file and offer to install it.
+      const asset = await env.ASSETS.fetch(request);
+      if (!asset.ok) return asset;
+      const h = new Headers(asset.headers);
+      h.set('Content-Type', 'text/javascript; charset=utf-8');
+      h.set('Content-Disposition', 'attachment; filename="openporn.user.js"');
+      h.set('Cache-Control', 'no-store');
+      return new Response(asset.body, { status: asset.status, headers: h });
+    }
     if (url.pathname.startsWith('/hls/')) {
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders({}) });
       return handleHls(request, url);
