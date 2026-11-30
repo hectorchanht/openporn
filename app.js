@@ -137,6 +137,7 @@ function renderVideos(filter = '') {
   document.querySelectorAll('[data-watch]').forEach(b => b.addEventListener('click', () => { location.hash = '#/video/' + encodeURIComponent(b.dataset.watch); }));
 }
 $('#searchInput').addEventListener('input', e => renderVideos(e.target.value));
+$('#searchInput').addEventListener('change', () => { if (window.DA) DA.track('core_action', { action_id: 'search_submit' }); });
 
 /* ---------- channel view ---------- */
 const ch = { name: '', queue: [], idx: 0, loop: false, shuffle: false };
@@ -150,6 +151,7 @@ function renderChannelActions() {
 }
 function openChannel(name) {
   ch.name = name;
+  if (window.DA) DA.track('core_action', { action_id: 'tag_click' });
   const segs = channelSegs(name).filter(segPlayable);
   ch.queue = ch.shuffle ? shuffled(segs) : segs;
   ch.idx = 0;
@@ -166,6 +168,7 @@ function playChannelSeg(i) {
   if (!ch.queue.length) return;
   ch.idx = (i + ch.queue.length) % ch.queue.length;
   const seg = ch.queue[ch.idx], v = segVideo(seg);
+  if (window.DA) DA.track('core_action', { action_id: 'channel_rotate' });
   renderChannelInfo(seg);
   playFrom($('#chVideo'), streamUrl(v), seg.start_sec, $('#chStatus'), chHlsRef);
 }
@@ -195,6 +198,7 @@ const vv = { code: '', seg: null, full: false };
 function openVideo(code) {
   const v = videoByCode[code]; if (!v) { location.hash = '#/home'; return; }
   vv.code = code; vv.seg = null; vv.full = false;
+  if (window.DA) DA.track('core_action', { action_id: 'video_open' });
   $('#vMode').setAttribute('aria-pressed', 'false'); $('#vMode').textContent = '全片模式：關（段播）';
   $('#vTitle').textContent = v.code + ' — ' + (v.title_en || '');
   $('#vMeta').textContent = [v.actress, v.maker, v.label, v.release_date, v.duration_sec ? fmt(v.duration_sec) : ''].filter(Boolean).join(' · ');
@@ -224,6 +228,7 @@ function renderTimeline() {
 function playVideoSeg(seg) {
   const v = videoByCode[vv.code]; if (!streamUrl(v)) return;
   vv.seg = seg; renderTimeline();
+  if (window.DA) DA.track('core_action', { action_id: 'segment_jump' });
   playFrom($('#vVideo'), streamUrl(v), seg.start_sec, $('#vStatus'), vHlsRef);
 }
 $('#vVideo').addEventListener('timeupdate', () => {
@@ -286,3 +291,6 @@ fetch('/catalog.json').then(r => r.json()).then(data => {
 }).catch(() => {
   $('#catalogMeta').textContent = '目錄載入失敗 — 請重新整理。';
 });
+
+/* Dawn Analytics: userscript install intent */
+document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('a[href="/openporn.user.js"]'); if (a) { if (window.DA) DA.track('core_action', { action_id: 'script_install_click' }); } });
