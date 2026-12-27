@@ -1,11 +1,13 @@
 # OpenPorn
 
-Every scene. Every act. One click to the exact moment.
+**[繁體中文](README.md) | [English](README.en.md)**
 
-Live: https://openporn.dawnstudio.app/
+每個場景，每個動作，一 click 直達確切時刻。
 
-Status: MVP v0 live — Tag Channel clip rotation, scene timeline, in-browser tagging tool (local segments + JSON export), 18+ age gate, boss key. Static app (index.html + app.js + styles.css + catalog.json), hls.js player, PLAYER_MODE 'direct' (proxy is phase 2). Demo segments in the seed catalog are labelled DEMO / unverified. 18+ adults only.
+線上版本：https://openporn.dawnstudio.app/
 
-OpenPorn tags adult films at scene level with timestamps for each act and scene, so users can jump straight to the exact moment and revisit it. Flagship feature: Tag Channel / Clip Rotate — pick a tag and matching clips from many titles and performers auto-rotate. OpenPorn is an index + tag layer (first source being tested: missav.ai); it hosts and streams nothing itself.
+狀態：MVP v0 已上線 — Tag Channel 片段輪播、場景時間軸、瀏覽器內標籤工具（本機 segment + JSON 匯出）、18+ 年齡驗證、boss key。純靜態 app（index.html + app.js + styles.css + catalog.json），採用 hls.js 播放器，PLAYER_MODE 為 'direct'（proxy 屬 phase 2）。seed catalog 內的示範 segment 均標示為 DEMO / unverified。僅限 18+ 成年人。
 
-Source: founding brief in Dawn's records (2026-11-29).
+OpenPorn 在場景層面為成人影片加上標籤，並為每個動作及場景附上時間戳，讓使用者直達確切時刻，並可隨時重溫。旗艦功能：Tag Channel / Clip Rotate — 選定一個標籤，來自多部影片及多位演員的相符片段便會自動輪播。OpenPorn 只是索引及標籤層（首個測試中的來源：missav.ai）；本身不託管亦不串流任何內容。
+
+來源：Dawn 紀錄中的創始 brief（2026-11-29）。
